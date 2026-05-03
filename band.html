@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en" class="bg-gray-900">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Band Structure</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Load three.js for 3D viewing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        /* Custom scrollbar for webkit browsers */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #2d3748; /* gray-800 */
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #718096; /* gray-600 */
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a0aec0; /* gray-500 */
+        }
+        /* Ensure 3D canvas has a solid background */
+        #3d-canvas {
+            background: #111827; /* gray-900 */
+        }
+    </style>
+</head>
+<body class="font-sans text-gray-200 antialiased">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-7xl">
+        
+        <!-- Header -->
+        <h1 class="text-3xl font-bold text-center text-white mb-6">
+            Interactive Semiconductor Band Structure
+        </h1>
+
+        <!-- Main Grid Layout -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Left Column: Controls -->
+            <div class="lg:col-span-1 flex flex-col gap-6">
+                
+                <!-- Materials Box -->
+                <section class="bg-gray-800 p-5 rounded-lg shadow-xl">
+                    <h3 class="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Materials</h3>
+                    <div id="material-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-x-4 gap-y-1 max-h-96 overflow-y-auto pr-2">
+                        <!-- Material checkboxes will be injected here by JS -->
+                    </div>
+                </section>
+
+                <!-- Options Box -->
+                <section class="bg-gray-800 p-5 rounded-lg shadow-xl">
+                    <h3 class="text-xl font-semibold mb-4 border-b border-gray-700 pb-2">Options</h3>
+                    <div class="space-y-3">
+                        <label class="flex items-center space-x-2 cursor-pointer">
+                            <input type="checkbox" id="show-valence" checked class="form-checkbox h-5 w-5 text-blue-500 bg-gray-700 border-gray-600 rounded focus:ring-blue-600">
+                            <span>Show Valence Bands</span>
+                        </label>
+                        <label class="flex items-center space-x-2 cursor-pointer">
+                            <input type="checkbox" id="smooth-toggle" checked class="form-checkbox h-5 w-5 text-blue-500 bg-gray-700 border-gray-600 rounded focus:ring-blue-600">
+                            <span>Smooth Curves</span>
+                        </label>
+                        <label class="flex items-center space-x-2 cursor-pointer">
+                            <input type="checkbox" id="show-legend" checked class="form-checkbox h-5 w-5 text-blue-500 bg-gray-700 border-gray-600 rounded focus:ring-blue-600">
+                            <span>Show Legend</span>
+                        </label>
+                    </div>
+                </section>
+
+                <!-- Temperature Box -->
+                <section class="bg-gray-800 p-5 rounded-lg shadow-xl">
+                    <h3 class="text-xl font-semibold mb-3">Temperature Control</h3>
+                    <label class="block mb-2 text-sm font-medium">
+                        Temperature: <span id="temp-value" class="font-bold text-blue-300">300</span> K
+                    </label>
+                    <input type="range" id="temp-slider" min="0" max="800" value="300" step="1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer range-lg">
+                    
+                    <div id="bandgap-display-popup" class="mt-4">
+                        <h4 class="text-lg font-semibold mb-2">Calculated Bandgaps Eg(T)</h4>
+                        <div id="bandgap-display-list" class="text-sm space-y-1 text-gray-300 max-h-40 overflow-y-auto pr-2">
+                            Select a material to see its bandgap.
+                        </div>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- Right Column: Chart and Actions -->
+            <div class="lg:col-span-2 flex flex-col gap-6">
+
+                <!-- Chart Box -->
+                <section class="bg-gray-800 p-5 rounded-lg shadow-xl flex-grow">
+                    <!-- Info Row -->
+                    <div class="flex flex-col md:flex-row justify-between items-center gap-2 mb-4">
+                        <div id="selected-info" class="text-gray-300 text-sm text-center md:text-left">
+                            Select materials to show their curves.
+                        </div>
+                        <div class="text-gray-400 text-xs italic">
+                            Hover over a line to see exact energy values.
+                        </div>
+                    </div>
+
+                    <!-- Chart Wrapper -->
+                    <div class="bg-gray-900 p-2 rounded-lg" style="height: 450px;">
+                        <canvas id="multi-chart"></canvas>
+                    </div>
+                </section>
+
+                <!-- Action Buttons -->
+                <section class="bg-gray-800 p-5 rounded-lg shadow-xl">
+                    <div class="flex flex-wrap justify-center gap-4">
+                        <button id="screenshot-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">
+                            📸 Download Graph
+                        </button>
+                        <button id="csv-btn" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">
+                            📄 Export CSV
+                        </button>
+                        <button id="add-custom-btn" class="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">
+                            ➕ Add Custom Material
+                        </button>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Material Modal -->
+    <div id="custom-material-modal" style="display:none;" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+        <div class="bg-gray-800 p-6 rounded-lg shadow-2xl w-full max-w-md">
+            <h3 class="text-2xl font-semibold mb-5 text-white">Add Custom Material</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Name:</label>
+                    <input type="text" id="custom-name" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Eg0 (eV):</label>
+                    <input type="number" id="custom-eg0" step="0.01" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">α (eV/K):</label>
+                    <input type="number" id="custom-alpha" step="1e-5" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">β (K):</label>
+                    <input type="number" id="custom-beta" step="1" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Color:</label>
+                    <input type="color" id="custom-color" value="#ff00ff" class="w-full h-10 p-0 border-0 rounded-lg cursor-pointer bg-gray-700">
+                </div>
+                <!-- Add structure type for custom material -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Structure:</label>
+                    <select id="custom-structure" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                        <option value="diamond">Diamond</option>
+                        <option value="zincblende">Zincblende</option>
+                        <option value="wurtzite">Wurtzite</option>
+                        <option value="hexagonal">Hexagonal (TMD)</option>
+                    </select>
+                </div>
+                 <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-1">Atoms (e.g., Si or Ga,As):</label>
+                    <input type="text" id="custom-atoms" placeholder="Si" class="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-3 py-2 focus:ring-blue-500 focus:border-blue-500">
+                </div>
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button id="custom-add-cancel" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">Cancel</button>
+                <button id="custom-add-confirm" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition duration-200">Add</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- *** NEW *** 3D Crystal Viewer Modal -->
+    <div id="crystal-modal" style="display:none;" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+        <div class="bg-gray-800 p-6 rounded-lg shadow-2xl w-full max-w-2xl h-3/4 flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="crystal-modal-title" class="text-2xl font-semibold text-white">Crystal Structure</h3>
+                <button id="crystal-modal-close" class="text-gray-400 hover:text-white text-3xl font-bold">&times;</button>
+            </div>
+            <!-- This div will hold the 3D canvas -->
+            <div class="flex-grow bg-gray-900 rounded-lg overflow-hidden relative">
+                <canvas id="3d-canvas" class="w-full h-full block"></canvas>
+                <!-- Placeholder for structures not yet modeled -->
+                <div id="3d-placeholder" class="hidden absolute inset-0 w-full h-full items-center justify-center text-gray-400 text-lg">
+                    3D model for this structure is not yet available.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Image Viewer Modal (ADDED right after 3D modal as requested) -->
+    <div id="image-modal" style="display:none;" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
+        <div class="bg-gray-800 p-4 rounded-lg shadow-2xl max-w-3xl w-full">
+            <div class="flex justify-between items-center mb-3">
+                <h3 id="image-modal-title" class="text-xl font-semibold text-white"></h3>
+                <button id="image-modal-close" class="text-gray-400 hover:text-white text-3xl font-bold">&times;</button>
+            </div>
+            <div class="max-h-[70vh] overflow-auto">
+                <img id="image-modal-img" src="" class="w-full rounded-lg border border-gray-600" alt="material image">
+            </div>
+        </div>
+    </div>
+
+
+    <!-- JavaScript Logic -->
+    <script>
+        // --- 3D Scene Globals ---
+        let threeScene, threeCamera, threeRenderer, threeControls;
+        let threeGroup = new THREE.Group(); // To hold atoms/bonds for easy clearing
+        let animationFrameId;
+
+        // --- Atom Colors (CPK coloring) ---
+        const ATOM_COLORS = {
+            'H': 0xFFFFFF, 'He': 0xD9FFFF, 'Li': 0xCC80FF, 'Be': 0xC2FF00, 'B': 0xFFB5B5,
+            'C': 0x909090, 'N': 0x3050F8, 'O': 0xFF0D0D, 'F': 0x90E050, 'Ne': 0xB3E3F5,
+            'Na': 0xAB5CF2, 'Mg': 0x8AFF00, 'Al': 0xBFA6A6, 'Si': 0xF0C8A0, 'P': 0xFF8000,
+            'S': 0xFFFF30, 'Cl': 0x1FF01F, 'Ar': 0x80D1E3, 'K': 0x8F40D4, 'Ca': 0x3DFF00,
+            'Sc': 0xE6E6E6, 'Ti': 0xBFC2C7, 'V': 0xA6A6AB, 'Cr': 0x8A99C7, 'Mn': 0x9C7AC7,
+            'Fe': 0xE06633, 'Co': 0xF090A0, 'Ni': 0x50D050, 'Cu': 0xC88033, 'Zn': 0x7D80B0,
+            'Ga': 0xC28F8F, 'Ge': 0x668F8F, 'As': 0xBD80E3, 'Se': 0xFFA100, 'Br': 0xA62929,
+            'Kr': 0x5CB8D1, 'Rb': 0x702EB0, 'Sr': 0x00FF00, 'Y': 0x94FFFF, 'Zr': 0x94E0E0,
+            'Nb': 0x73C2C9, 'Mo': 0x54B5B5, 'Tc': 0x3B9E9E, 'Ru': 0x248F8F, 'Rh': 0x0A7D8C,
+            'Pd': 0x006985, 'Ag': 0xC0C0C0, 'Cd': 0xFFD98F, 'In': 0xA67573, 'Sn': 0x668080,
+            'Sb': 0x9E63B5, 'Te': 0xD47A00, 'I': 0x940094, 'Xe': 0x429EB0, 'Cs': 0x57178F,
+            'Ba': 0x00C900, 'La': 0x70D4FF, 'Ce': 0xFFFFC7, 'Pr': 0xD9FFC7, 'Nd': 0xC7FFC7,
+            'Pm': 0xA3FFC7, 'Sm': 0x8FFFC7, 'Eu': 0x61FFC7, 'Gd': 0x45FFC7, 'Tb': 0x30FFC7,
+            'Dy': 0x1FFFC7, 'Ho': 0x00FF9C, 'Er': 0x00E675, 'Tm': 0x00D452, 'Yb': 0x00BF38,
+            'Lu': 0x00AB24, 'Hf': 0x4DC2FF, 'Ta': 0x4DA6FF, 'W': 0x2194D6, 'Re': 0x267DAB,
+            'Os': 0x266696, 'Ir': 0x175487, 'Pt': 0xD0D0E0, 'Au': 0xFFD123, 'Hg': 0xB8B8D0,
+            'Tl': 0xA6544D, 'Pb': 0x575961, 'Bi': 0x9E4FB5, 'Po': 0xAB5C00, 'At': 0x754F45,
+            'Rn': 0x428296, 'Fr': 0x420066, 'Ra': 0x007D00, 'Ac': 0x70ABFA, 'Th': 0x00BAFF,
+            'Pa': 0x00A1FF, 'U': 0x008FFF, 'Np': 0x0080FF, 'Pu': 0x006BFF, 'Am': 0x545CF2,
+            'Cm': 0x785CE3, 'Bk': 0x8A4FE3, 'Cf': 0xA136D4, 'Es': 0xB31FD4, 'Fm': 0xB31FBA,
+            'Md': 0xB30DA6, 'No': 0xBD0D87, 'Lr': 0xC70066, 'Rf': 0xCC0059, 'Db': 0xD1004F,
+            'Sg': 0xD90045, 'Bh': 0xE00038, 'Hs': 0xE6002E, 'Mt': 0xEB0026,
+            'default': 0xFF00FF // Default color for unknown
+        };
+        const ATOM_RADII = { 'Si': 0.15, 'Ge': 0.15, 'Ga': 0.15, 'As': 0.14, 'In': 0.16, 'P': 0.14, 'Zn': 0.15, 'O': 0.12, 'Cd': 0.16, 'Te': 0.15, 'Mo': 0.15, 'S': 0.14, 'W': 0.15, 'C': 0.14, 'default': 0.15 };
+
+
+        document.addEventListener("DOMContentLoaded", () => {
+            
+            // --- DATA & CONSTANTS ---
+            
+            // Using "let" so we can add custom materials
+            let MATERIALS = {
+                // [Structure: 'diamond']
+                silicon: { name: "Silicon (Si)", Eg0: 1.17, alpha: 4.73e-4, beta: 636, me: 0.26, mh: 0.39, color: "#2E86AB", structure: 'diamond', atoms: ['Si'] },
+                germanium: { name: "Germanium (Ge)", Eg0: 0.74, alpha: 4.77e-4, beta: 235, me: 0.12, mh: 0.34, color: "#F6C85F", structure: 'diamond', atoms: ['Ge'] },
+                
+                // [Structure: 'zincblende']
+                gaas: { name: "GaAs", Eg0: 1.519, alpha: 5.41e-4, beta: 204, me: 0.067, mh: 0.45, color: "#E4572E", structure: 'zincblende', atoms: ['Ga', 'As'] },
+                inp: { name: "InP", Eg0: 1.424, alpha: 4.9e-4, beta: 327, me: 0.08, mh: 0.6, color:"#7FB069", structure: 'zincblende', atoms: ['In', 'P'] },
+                cdte: { name:"CdTe", Eg0:1.6, alpha:3.8e-4, beta:170, me:0.11, mh:0.35,color:"#FFB86B", structure: 'zincblende', atoms: ['Cd', 'Te']},
+                sic_3c: { name:"SiC (3C)", Eg0:2.36, alpha:2.3e-4, beta:700, me:0.42, mh:0.8,color:"#FF7A5A", structure: 'zincblende', atoms: ['Si', 'C']},
+                
+                // [Structure: 'wurtzite'] - now modeled
+                gan: { name: "GaN", Eg0: 3.5, alpha: 9.8e-4, beta: 830, me:0.2, mh:1.4, color:"#6A4C93", structure: 'wurtzite', atoms: ['Ga', 'N'] },
+                zno: { name:"ZnO", Eg0:3.4, alpha:3.2e-4, beta:300, me:0.24, mh:0.59,color:"#4CC9F0", structure: 'wurtzite', atoms: ['Zn', 'O'] },
+
+                // [Structure: 'hexagonal'] - TMD layered, now modeled
+                mos2: { name:"MoS2", Eg0:1.9, alpha:2.5e-4, beta:100, me:0.45, mh:0.6,color:"#9B5DE5", structure: 'hexagonal', atoms: ['Mo', 'S']},
+                ws2: { name:"WS2", Eg0:2.1, alpha:2.5e-4, beta:120, me:0.35, mh:0.55,color:"#00BBF0", structure: 'hexagonal', atoms: ['W', 'S']}
+            };
+            
+            const KP = 301, KMAX = 1.0, CURVE_SCALE = 0.6;
+            let chart = null;
+            const kLabels = genK();
+            const n = kLabels.length;
+            const hsIndices = {
+                0: "L", [Math.floor(n * 0.25)]: " ", [Math.floor(n * 0.5)]: "Γ",
+                [Math.floor(n * 0.75)]: " ", [n - 1]: "X"
+            };
+
+            // --- CORE COMPUTATIONS ---
+
+            function genK(n = KP, kmax = KMAX) {
+                const arr = [];
+                for (let i = 0; i < n; i++) arr.push(-kmax + (2 * kmax) * (i / (n - 1)));
+                return arr;
+            }
+
+            /**
+             * Calculates bandgap using Varshni's equation
+             * 
+             */
+            function Eg_varshni(mat, T) {
+                return mat.Eg0 - (mat.alpha * T * T) / (T + mat.beta);
+            }
+
+            /**
+             * Computes parabolic band structure
+             * 
+             */
+            function computeBands(matKey, T = 300) {
+                const mat = MATERIALS[matKey];
+                const k = genK();
+                const Ec = [], Ev = [];
+                const EgT = Eg_varshni(mat, T);
+                // Parabolic approximation constants
+                const Ce = CURVE_SCALE / Math.max(0.01, mat.me); // Conduction band curvature
+                const Ch = CURVE_SCALE / Math.max(0.01, mat.mh); // Valence band curvature
+                
+                for (let i = 0; i < k.length; i++) {
+                    const kk = k[i] * k[i];
+                    Ec.push(EgT / 2 + Ce * kk);
+                    Ev.push(-EgT / 2 - Ch * kk);
+                }
+                return { k, Ec, Ev, mat, EgT };
+            }
+
+            // --- CHART & UI ---
+            
+            function shadeColor(hex, percent) {
+                const f = hex.slice(1), t = percent < 0 ? 0 : 255, p = Math.abs(percent) / 100;
+                const R = parseInt(f.substring(0, 2), 16), G = parseInt(f.substring(2, 4), 16), B = parseInt(f.substring(4, 6), 16);
+                const newR = Math.round((t - R) * p + R), newG = Math.round((t - G) * p + G), newB = Math.round((t - B) * p + B);
+                return `rgb(${newR},${newG},${newB})`;
+            }
+
+            function baseOptions() {
+                return {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: "nearest", intersect: false },
+                    plugins: {
+                        legend: { display: true, labels: { color: "#ddd" } },
+                        tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(3)} eV` } }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: "#ccc", callback: (v, i) => hsIndices[i] || "" },
+                            grid: { color: "rgba(255,255,255,0.08)" },
+                            title: { display: true, text: "k (wave vector)", color: "#ccc" }
+                        },
+                        y: {
+                            ticks: { color: "#ccc" },
+                            title: { display: true, text: "Energy (eV)", color: "#ccc" },
+                            grid: { color: "rgba(255,255,255,0.08)" }
+                        }
+                    }
+                };
+            }
+
+            function buildDatasets(tempK, showValence, smooth) {
+                const datasets = [];
+                Object.keys(MATERIALS).forEach(key => {
+                    const { Ec, Ev, mat } = computeBands(key, tempK);
+                    datasets.push({
+                        label: `${mat.name} — CB`, data: Ec, borderColor: mat.color,
+                        borderWidth: 2.6, tension: smooth ? 0.45 : 0, pointRadius: 0, hidden: true
+                    });
+                    datasets.push({
+                        label: `${mat.name} — VB`, data: Ev, borderColor: shadeColor(mat.color, -35),
+                        borderWidth: 1.6, tension: smooth ? 0.45 : 0, pointRadius: 0, borderDash: [6, 4], hidden: !showValence
+                    });
+                });
+                return datasets;
+            }
+
+            function destroyIfExists(obj) {
+                if (obj && obj.destroy) try { obj.destroy(); } catch (e) { console.error("Error destroying chart:", e); }
+            }
+
+            function createEmptyChart(tempK = 300) {
+                const ctx = document.getElementById("multi-chart").getContext("2d");
+                destroyIfExists(chart);
+                const showValence = document.getElementById("show-valence").checked;
+                const smooth = document.getElementById("smooth-toggle").checked;
+                const datasets = buildDatasets(tempK, showValence, smooth);
+                chart = new Chart(ctx, { type: "line", data: { labels: kLabels, datasets }, options: baseOptions() });
+                chart.options.plugins.legend.display = document.getElementById("show-legend").checked;
+                chart.update();
+            }
+            
+            function getVisibleMaterials() {
+                if (!chart) return [];
+                const selected = [];
+                Object.keys(MATERIALS).forEach((k, i) => {
+                    try { if (!chart.getDatasetMeta(i * 2).hidden) selected.push({ key: k, name: MATERIALS[k].name }); } catch (e) {}
+                });
+                return selected;
+            }
+
+            function updateSelectedInfo() {
+                const selectedNames = getVisibleMaterials().map(m => m.name);
+                document.getElementById("selected-info").innerText = selectedNames.length ?
+                    "Visible: " + selectedNames.join(", ") : "No materials visible — check a box to show a band.";
+            }
+
+            function onToggleMaterial(e) {
+                const key = e.target.dataset.key;
+                const checked = e.target.checked;
+                const keys = Object.keys(MATERIALS);
+                const idx = keys.indexOf(key);
+                if (idx === -1) return;
+                const cbIndex = idx * 2, vbIndex = cbIndex + 1;
+                if (!chart) createEmptyChart(300);
+                chart.setDatasetVisibility(cbIndex, checked);
+                chart.setDatasetVisibility(vbIndex, checked && document.getElementById("show-valence").checked);
+                chart.update();
+                updateSelectedInfo();
+                updateBandgapDisplay();
+            }
+            
+            function rebuildDatasetsAndUpdate() {
+                if (!chart) return;
+                const showValence = document.getElementById("show-valence").checked;
+                const smooth = document.getElementById("smooth-toggle").checked;
+                const tempK = Number(document.getElementById("temp-slider").value);
+                const prevVisibility = chart.data.datasets.map(ds => !ds.hidden);
+                const newDatasets = buildDatasets(tempK, showValence, smooth);
+                chart.data.datasets = newDatasets;
+                for (let i = 0; i < chart.data.datasets.length; i++) chart.data.datasets[i].hidden = !prevVisibility[i];
+                chart.update();
+                updateSelectedInfo();
+                updateBandgapDisplay();
+            }
+            
+            function updateBandgapDisplay() {
+                const tempK = Number(document.getElementById("temp-slider").value);
+                const displayList = document.getElementById("bandgap-display-list");
+                const visibleMats = getVisibleMaterials();
+                if (visibleMats.length === 0) {
+                    displayList.innerHTML = "Select a material to see its bandgap.";
+                    return;
+                }
+                displayList.innerHTML = visibleMats.map(matInfo => {
+                    const mat = MATERIALS[matInfo.key];
+                    if (!mat) return "";
+                    const eg = Eg_varshni(mat, tempK).toFixed(3);
+                    return `<div><strong>${mat.name}:</strong> ${eg} eV</div>`;
+                }).join("");
+            }
+            
+            // Populates the material list on the left
+            function populateMaterialList() {
+                const list = document.getElementById("material-list");
+                list.innerHTML = ""; // Clear list
+                Object.keys(MATERIALS).forEach(key => {
+                    const mat = MATERIALS[key];
+                    
+                    // Main container for the row
+                    const item = document.createElement("div");
+                    item.className = "flex items-center justify-between p-2 rounded-lg hover:bg-gray-700 transition duration-150";
+
+                    // Left side: checkbox, swatch, label
+                    const label = document.createElement("label");
+                    label.className = "flex items-center space-x-3 cursor-pointer";
+                    
+                    const checkbox = document.createElement("input");
+                    checkbox.type = "checkbox";
+                    checkbox.id = `chk_${key}`;
+                    checkbox.dataset.key = key;
+                    checkbox.className = "form-checkbox h-5 w-5 text-blue-500 bg-gray-700 border-gray-600 rounded focus:ring-blue-600";
+                    
+                    const swatch = document.createElement("span");
+                    swatch.className = "w-5 h-5 rounded border border-gray-600";
+                    swatch.style.background = mat.color;
+
+                    const labelText = document.createElement("span");
+                    labelText.innerText = mat.name;
+
+                    label.appendChild(checkbox);
+                    label.appendChild(swatch);
+                    label.appendChild(labelText);
+
+                    // Right side buttons container
+                    const btnBox = document.createElement("div");
+                    btnBox.className = "flex gap-2";
+
+                    // 3D Button
+                    const threeDButton = document.createElement("button");
+                    threeDButton.innerText = "[3D]";
+                    threeDButton.className = "text-xs font-mono text-blue-400 hover:text-blue-300 focus:outline-none";
+                    threeDButton.dataset.key = key;
+                    threeDButton.addEventListener('click', showCrystalModal);
+
+                    // DOS Button
+                    const dosButton = document.createElement("button");
+                    dosButton.innerText = "[DOS]";
+                    dosButton.className = "text-xs font-mono text-green-400 hover:text-green-300 focus:outline-none";
+                    dosButton.dataset.key = key;
+                    dosButton.addEventListener("click", () => {
+                        showImageModal(key, "dos");
+                    });
+
+                    // Band Structure Button
+                    const bsButton = document.createElement("button");
+                    bsButton.innerText = "[BS]";
+                    bsButton.className = "text-xs font-mono text-purple-400 hover:text-purple-300 focus:outline-none";
+                    bsButton.dataset.key = key;
+                    bsButton.addEventListener("click", () => {
+                        showImageModal(key, "band");
+                    });
+
+                    // Append buttons
+                    btnBox.appendChild(threeDButton);
+                    btnBox.appendChild(dosButton);
+                    btnBox.appendChild(bsButton);
+
+                    item.appendChild(label);
+                    item.appendChild(btnBox);
+                    list.appendChild(item);
+                    
+                    checkbox.addEventListener("change", onToggleMaterial);
+                });
+            }
+
+            // -------------------- Helper: fractional -> Cartesian --------------------
+            function fracToCart(frac, lattice) {
+                // lattice: { a1: [x,y,z], a2: [...], a3: [...], scale: number }
+                const a1 = lattice.a1, a2 = lattice.a2, a3 = lattice.a3, s = lattice.scale || 1;
+                return new THREE.Vector3(
+                    (frac[0] * a1[0] + frac[1] * a2[0] + frac[2] * a3[0]) * s,
+                    (frac[0] * a1[1] + frac[1] * a2[1] + frac[2] * a3[1]) * s,
+                    (frac[0] * a1[2] + frac[1] * a2[2] + frac[2] * a3[2]) * s
+                );
+            }
+
+            // --- *** NEW 3D FUNCTIONS *** ---
+            
+            function init3DScene() {
+                const canvas = document.getElementById('3d-canvas');
+                if (!canvas) return;
+
+                threeScene = new THREE.Scene();
+                threeCamera = new THREE.PerspectiveCamera(75, canvas.clientWidth / canvas.clientHeight, 0.1, 1000);
+                threeCamera.position.z = 5;
+                threeCamera.position.y = 3;
+
+                threeRenderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+                threeRenderer.setSize(canvas.clientWidth, canvas.clientHeight);
+                threeRenderer.setPixelRatio(window.devicePixelRatio);
+                
+                threeControls = new THREE.OrbitControls(threeCamera, threeRenderer.domElement);
+                threeControls.enableDamping = true;
+                threeControls.dampingFactor = 0.1;
+                threeControls.rotateSpeed = 0.5;
+
+                // Handle resize
+                const modalBody = canvas.parentElement;
+                new ResizeObserver(() => {
+                    if (threeRenderer && modalBody) {
+                        threeCamera.aspect = modalBody.clientWidth / modalBody.clientHeight;
+                        threeCamera.updateProjectionMatrix();
+                        threeRenderer.setSize(modalBody.clientWidth, modalBody.clientHeight);
+                    }
+                }).observe(modalBody);
+
+                // Add lighting
+                const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+                threeScene.add(ambientLight);
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 1.0);
+                directionalLight.position.set(5, 10, 7.5);
+                threeScene.add(directionalLight);
+
+                threeScene.add(threeGroup); // Add the group that will hold objects
+                
+                animate3D();
+            }
+            
+            function animate3D() {
+                if (!threeRenderer) return;
+                animationFrameId = requestAnimationFrame(animate3D);
+                threeControls.update();
+                threeRenderer.render(threeScene, threeCamera);
+            }
+
+            function clear3DScene() {
+                while(threeGroup.children.length > 0){ 
+                    threeGroup.remove(threeGroup.children[0]); 
+                }
+            }
+
+            function createAtom(element = 'default', position = [0, 0, 0]) {
+                const radius = ATOM_RADII[element] || ATOM_RADII['default'];
+                const color = ATOM_COLORS[element] || ATOM_COLORS['default'];
+                const geometry = new THREE.SphereGeometry(radius, 32, 32);
+                const material = new THREE.MeshPhongMaterial({ color: color });
+                const sphere = new THREE.Mesh(geometry, material);
+                sphere.position.set(...position);
+                threeGroup.add(sphere);
+                return sphere;
+            }
+
+            function createBond(pos1, pos2) {
+                const vec1 = new THREE.Vector3(...pos1);
+                const vec2 = new THREE.Vector3(...pos2);
+                const path = new THREE.CatmullRomCurve3([vec1, vec2]);
+                const geometry = new THREE.TubeGeometry(path, 2, 0.05, 8, false);
+                const material = new THREE.MeshPhongMaterial({ color: 0x505050 });
+                const bond = new THREE.Mesh(geometry, material);
+                threeGroup.add(bond);
+            }
+
+            // -------------------- New buildStructure supporting wurtzite & hexagonal --------------------
+// -------------------- New buildStructure (fixed bond thresholds) --------------------
+function buildStructure(material) {
+    clear3DScene();
+    const canvas = document.getElementById('3d-canvas');
+    const placeholder = document.getElementById('3d-placeholder');
+
+    // Helper: add central cell atom objects (keeps central atoms visually)
+    function addCentralAtoms(centralAtoms) {
+        centralAtoms.forEach(a => {
+            createAtom(a.el, a.pos.toArray());
+        });
+    }
+
+    // We'll generate arrays of THREE.Vector3 positions for central atoms (for drawing atoms)
+    // and a larger allPositions array (central + neighbor cells) for bond detection.
+    let centralAtoms = []; // {el, pos: THREE.Vector3}
+    let allPositions = []; // THREE.Vector3 for bonding detection
+
+    // Default: show canvas, hide placeholder
+    canvas.style.display = 'block';
+    placeholder.style.display = 'none';
+
+    if (!material || !material.structure) {
+        canvas.style.display = 'none';
+        placeholder.style.display = 'block';
+        placeholder.innerText = `No structure info for ${material ? material.name : 'material'}.`;
+        return;
+    }
+
+    const structure = material.structure;
+
+    if (structure === 'diamond') {
+        // Diamond cubic: fccBasis + basisAtoms as in original code (fractional)
+        const fccBasis = [ [0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5] ];
+        const basisAtoms = [ [0.25, 0.25, 0.25], [0.75, 0.75, 0.25], [0.75, 0.25, 0.75], [0.25, 0.75, 0.75] ];
+
+        // central atoms (single atomic type)
+        [...fccBasis, ...basisAtoms].forEach(pos => centralAtoms.push({ el: material.atoms[0] || material.atoms[0], pos: new THREE.Vector3(pos[0], pos[1], pos[2]) }));
+
+        // replicate neighbors
+        const adjacent = [
+            [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
+            [1,1,0], [1,-1,0], [-1,1,0], [-1,-1,0],
+            [1,0,1], [1,0,-1], [-1,0,1], [-1,0,-1],
+            [0,1,1], [0,1,-1], [0,-1,1], [0,-1,-1],
+            [1,1,1], [1,1,-1], [1,-1,1], [-1,1,1], [-1,-1,1], [-1,1,-1], [1,-1,-1], [-1,-1,-1]
+        ];
+
+        // Build allPositions (central + neighbors) in the same fractional units
+        centralAtoms.forEach(a => allPositions.push(a.pos.clone()));
+        adjacent.forEach(adj => {
+            [...fccBasis, ...basisAtoms].forEach(pos => {
+                allPositions.push(new THREE.Vector3(pos[0] + adj[0], pos[1] + adj[1], pos[2] + adj[2]));
+            });
+        });
+
+    } else if (structure === 'zincblende') {
+        // Zincblende: fccBasis (A) + basisAtoms (B) (fractional)
+        const fccBasis = [ [0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5] ];
+        const basisAtoms = [ [0.25, 0.25, 0.25], [0.75, 0.75, 0.25], [0.75, 0.25, 0.75], [0.25, 0.75, 0.75] ];
+
+        // central atoms: A atoms then B atoms
+        fccBasis.forEach(pos => centralAtoms.push({ el: material.atoms[0] || material.atoms[0], pos: new THREE.Vector3(pos[0], pos[1], pos[2]) }));
+        basisAtoms.forEach(pos => centralAtoms.push({ el: material.atoms[1] || material.atoms[0], pos: new THREE.Vector3(pos[0], pos[1], pos[2]) }));
+
+        // replicate neighbors (fractional)
+        const adjacent = [
+            [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
+            [1,1,0], [1,-1,0], [-1,1,0], [-1,-1,0],
+            [1,0,1], [1,0,-1], [-1,0,1], [-1,0,-1],
+            [0,1,1], [0,1,-1], [0,-1,1], [0,-1,-1],
+            [1,1,1], [1,1,-1], [1,-1,1], [-1,1,1], [-1,-1,1], [-1,1,-1], [1,-1,-1], [-1,-1,-1]
+        ];
+
+        centralAtoms.forEach(a => allPositions.push(a.pos.clone()));
+        adjacent.forEach(adj => {
+            fccBasis.forEach(pos => allPositions.push(new THREE.Vector3(pos[0] + adj[0], pos[1] + adj[1], pos[2] + adj[2])));
+            basisAtoms.forEach(pos => allPositions.push(new THREE.Vector3(pos[0] + adj[0], pos[1] + adj[1], pos[2] + adj[2])));
+        });
+
+    } else if (structure === 'wurtzite') {
+        // Wurtzite: hexagonal lattice (cartesian via fracToCart)
+        const a = 1.0;
+        const c_over_a = 1.63; // typical wurtzite c/a ~1.6
+        const c = a * c_over_a;
+        const lattice = {
+            a1: [a, 0, 0],
+            a2: [-a * 0.5, a * Math.sqrt(3) * 0.5, 0],
+            a3: [0, 0, c],
+            scale: 1.0
+        };
+
+        // basis: two sublattices A (cation) and B (anion). u (internal param) ~ 0.375
+        const u = 3/8; // 0.375 approximate
+        const basisA = [[0,0,0], [2/3,1/3,1/2]];
+        const basisB = [[0,0,u], [2/3,1/3,1/2 + u]];
+
+        // central atoms (cartesian)
+        basisA.forEach(frac => centralAtoms.push({ el: material.atoms[0] || material.atoms[0], pos: fracToCart(frac, lattice) }));
+        basisB.forEach(frac => centralAtoms.push({ el: material.atoms[1] || material.atoms[0], pos: fracToCart(frac, lattice) }));
+
+        // generate neighbors (a few cells) for bond creation (cartesian)
+        const neighborOffsets = [
+            [0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1],
+            [1,1,0],[-1,-1,0],[1,-1,0],[-1,1,0],[1,0,1],[0,1,1],[0,1,-1]
+        ];
+
+        neighborOffsets.forEach(off => {
+            const ox = off[0], oy = off[1], oz = off[2];
+            basisA.forEach(frac => {
+                allPositions.push(fracToCart([frac[0] + ox, frac[1] + oy, frac[2] + oz], lattice));
+            });
+            basisB.forEach(frac => {
+                allPositions.push(fracToCart([frac[0] + ox, frac[1] + oy, frac[2] + oz], lattice));
+            });
+        });
+
+    } else if (structure === 'hexagonal') {
+        // Hexagonal layered TMD: use Cartesian fracToCart with small z offsets
+        const a = 1.0;
+        const c = 2.0; // interlayer spacing visual
+        const lattice = {
+            a1: [a, 0, 0],
+            a2: [-a * 0.5, a * Math.sqrt(3) * 0.5, 0],
+            a3: [0, 0, c],
+            scale: 1.0
+        };
+
+        const z = 0.1;
+        const metal = [0, 0, 0];
+        const chalcTop = [1/3, 2/3, z];
+        const chalcBot = [2/3, 1/3, -z];
+
+        // central atoms (cartesian)
+        centralAtoms.push({ el: material.atoms[0] || material.atoms[0], pos: fracToCart(metal, lattice) });
+        centralAtoms.push({ el: material.atoms[1] || material.atoms[1], pos: fracToCart(chalcTop, lattice) });
+        centralAtoms.push({ el: material.atoms[1] || material.atoms[1], pos: fracToCart(chalcBot, lattice) });
+
+        // replicate neighbors (cartesian)
+        const neighbors = [
+            [0,0,0],[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[1,1,0],[-1,-1,0],[1,-1,0],[-1,1,0],
+            [0,0,1],[0,0,-1]
+        ];
+
+        neighbors.forEach(off => {
+            const ox = off[0], oy = off[1], oz = off[2];
+            allPositions.push(fracToCart([metal[0] + ox, metal[1] + oy, metal[2] + oz], lattice));
+            allPositions.push(fracToCart([chalcTop[0] + ox, chalcTop[1] + oy, chalcTop[2] + oz], lattice));
+            allPositions.push(fracToCart([chalcBot[0] + ox, chalcBot[1] + oy, chalcBot[2] + oz], lattice));
+        });
+
+    } else {
+        // Unknown structure: show placeholder
+        canvas.style.display = 'none';
+        placeholder.style.display = 'block';
+        placeholder.innerText = `3D model for ${material.structure} is not yet available.`;
+        return;
+    }
+
+    // Now add central atoms to the scene
+    addCentralAtoms(centralAtoms);
+
+    // If allPositions is empty (shouldn't be), fall back to central atoms
+    if (allPositions.length === 0) {
+        centralAtoms.forEach(a => allPositions.push(a.pos.clone()));
+    }
+
+    // === SMART BONDING: compute nearest-neighbor distance and use a reasonable multiplier ===
+    // compute minimal non-zero distance between any central atom and any other position
+    let minDist = Infinity;
+    for (let i = 0; i < centralAtoms.length; i++) {
+        const aPos = centralAtoms[i].pos;
+        for (let j = 0; j < allPositions.length; j++) {
+            const other = allPositions[j];
+            if (aPos.equals(other)) continue;
+            const d = aPos.distanceTo(other);
+            if (d > 1e-6 && d < minDist) minDist = d;
+        }
+    }
+    if (!isFinite(minDist) || minDist <= 1e-6) {
+        // fallback small value so we don't connect everything
+        minDist = 0.4;
+    }
+    // Set bonding window (tight): allow bonds roughly between 0.6*min and 1.6*min
+    const bondMin = minDist * 0.6;
+    const bondMax = minDist * 1.6;
+
+    // Build bonds only when distance is within the window
+    for (let i = 0; i < centralAtoms.length; i++) {
+        const atomPos = centralAtoms[i].pos;
+        for (let j = 0; j < allPositions.length; j++) {
+            const other = allPositions[j];
+            if (atomPos.equals(other)) continue;
+            const dist = atomPos.distanceTo(other);
+            if (dist >= bondMin && dist <= bondMax) {
+                createBond(atomPos.toArray(), other.toArray());
+            }
+        }
+    }
+
+    // Center the model visually
+    const box = new THREE.Box3().setFromObject(threeGroup);
+    const center = box.getCenter(new THREE.Vector3());
+    threeGroup.position.sub(center);
+
+    // Reset camera & controls
+    if (threeCamera) {
+        threeCamera.position.set(2, 2, 3);
+        if (threeControls) threeControls.target.set(0, 0, 0);
+    }
+}
+
+
+            function showCrystalModal(e) {
+                e.stopPropagation(); // Stop click from bubbling up
+                const key = e.target.dataset.key;
+                const material = MATERIALS[key];
+                if (!material) return;
+                
+                const modal = document.getElementById('crystal-modal');
+                const title = document.getElementById('crystal-modal-title');
+                
+                title.innerText = `Crystal Structure: ${material.name}`;
+                modal.style.display = 'flex';
+                
+                if (!threeRenderer) {
+                    init3DScene();
+                }
+
+                buildStructure(material);
+            }
+
+            // --- NEW: Image modal function ---
+            function showImageModal(materialKey, type) {
+                const modal = document.getElementById("image-modal");
+                const img = document.getElementById("image-modal-img");
+                const title = document.getElementById("image-modal-title");
+
+                // Build filename using materialKey and type
+                // type is "dos" or "band"
+                const filename = `images/${materialKey}_${type}.png`;
+
+                // Update modal content
+                if (MATERIALS[materialKey]) {
+                    title.innerText = `${MATERIALS[materialKey].name} — ${type.toUpperCase()}`;
+                } else {
+                    title.innerText = `${materialKey} — ${type.toUpperCase()}`;
+                }
+
+                img.src = filename;
+
+                // show modal
+                modal.style.display = "flex";
+            }
+
+            // close handler for image modal
+            document.addEventListener("click", (ev) => {
+                // close if clicked on the modal close button
+                const closeBtn = document.getElementById("image-modal-close");
+                if (ev.target === closeBtn) {
+                    document.getElementById("image-modal").style.display = "none";
+                    document.getElementById("image-modal-img").src = "";
+                }
+                // also close if clicked on backdrop (but not if clicked inside the inner box)
+                const imageModal = document.getElementById("image-modal");
+                if (imageModal && imageModal.style.display === "flex") {
+                    // if clicked directly on backdrop (the modal container)
+                    if (ev.target === imageModal) {
+                        imageModal.style.display = "none";
+                        document.getElementById("image-modal-img").src = "";
+                    }
+                }
+            });
+
+            // --- MAIN INITIALIZATION ---
+            
+            function initUI() {
+                populateMaterialList();
+                createEmptyChart(300);
+
+                // Set default visible materials
+                const def1 = document.getElementById("chk_silicon");
+                const def2 = document.getElementById("chk_gaas");
+                if (def1) { def1.checked = true; def1.dispatchEvent(new Event('change')); }
+                if (def2) { def2.checked = true; def2.dispatchEvent(new Event('change')); }
+
+                // --- Event Listeners ---
+                
+                // Options
+                document.getElementById("show-valence").addEventListener("change", () => rebuildDatasetsAndUpdate());
+                document.getElementById("smooth-toggle").addEventListener("change", () => rebuildDatasetsAndUpdate());
+                document.getElementById("show-legend").addEventListener("change", e => {
+                    if (chart) {
+                        chart.options.plugins.legend.display = e.target.checked;
+                        chart.update();
+                    }
+                });
+
+                // Temperature slider
+                const tempSlider = document.getElementById("temp-slider");
+                const tempValue = document.getElementById("temp-value");
+                tempSlider.addEventListener("input", e => {
+                    tempValue.innerText = e.target.value;
+                    rebuildDatasetsAndUpdate();
+                });
+
+                // Action Buttons
+                document.getElementById("screenshot-btn").addEventListener("click", () => {
+                    if (!chart) return;
+                    const a = document.createElement("a");
+                    a.href = chart.toBase64Image(); a.download = "bandplot.png"; a.click();
+                });
+
+                document.getElementById("csv-btn").addEventListener("click", () => {
+                    if (!chart) return;
+                    const rows = ["Material,Band,k_index,Energy(eV)"];
+                    chart.data.datasets.forEach((ds, idx) => {
+                        if (!chart.getDatasetMeta(idx).hidden) {
+                            ds.data.forEach((val, kidx) => {
+                                const matName = ds.label.split(" — ")[0];
+                                const bandType = ds.label.includes("CB") ? "CB" : "VB";
+                                rows.push(`"${matName}",${bandType},${kLabels[kidx].toFixed(4)},${val.toFixed(5)}`);
+                            });
+                        }
+                    });
+                    const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url; a.download = "band_data.csv"; a.click();
+                    URL.revokeObjectURL(url);
+                });
+
+                // Custom Material Modal
+                const modal = document.getElementById("custom-material-modal");
+                document.getElementById("add-custom-btn").addEventListener("click", () => modal.style.display = "flex");
+                document.getElementById("custom-add-cancel").addEventListener("click", () => modal.style.display = "none");
+                
+                document.getElementById("custom-add-confirm").addEventListener("click", () => {
+                    const name = document.getElementById("custom-name").value;
+                    const Eg0 = parseFloat(document.getElementById("custom-eg0").value);
+                    const alpha = parseFloat(document.getElementById("custom-alpha").value);
+                    const beta = parseFloat(document.getElementById("custom-beta").value);
+                    const color = document.getElementById("custom-color").value;
+                    // New fields
+                    const structure = document.getElementById("custom-structure").value;
+                    const atoms = document.getElementById("custom-atoms").value.split(',').map(s => s.trim());
+
+                    if (!name || isNaN(Eg0) || isNaN(alpha) || isNaN(beta) || atoms.length === 0) {
+                        console.error("Invalid custom material data"); return;
+                    }
+                    
+                    const key = name.replace(/\s+/g, "_").toLowerCase() + "_" + Date.now();
+                    
+                    MATERIALS[key] = { name, Eg0, alpha, beta, me: 0.2, mh: 0.4, color, structure, atoms };
+                    
+                    populateMaterialList();
+                    modal.style.display = "none";
+                    
+                    // Reset form
+                    document.getElementById("custom-name").value = "";
+                    document.getElementById("custom-eg0").value = "";
+                    document.getElementById("custom-alpha").value = "";
+                    document.getElementById("custom-beta").value = "";
+                    document.getElementById("custom-atoms").value = "";
+
+                    rebuildDatasetsAndUpdate();
+
+                    const newCheckbox = document.getElementById(`chk_${key}`);
+                    if (newCheckbox) {
+                        newCheckbox.checked = true;
+                        newCheckbox.dispatchEvent(new Event('change'));
+                    }
+                });
+
+                // NEW: 3D Modal Close Button
+                document.getElementById('crystal-modal-close').addEventListener('click', () => {
+                    document.getElementById('crystal-modal').style.display = 'none';
+                    // Stop the animation loop when modal is closed to save resources
+                    if (animationFrameId) {
+                        cancelAnimationFrame(animationFrameId);
+                        animationFrameId = null;
+                    }
+                    if(threeRenderer) {
+                        threeRenderer.dispose();
+                        threeRenderer = null;
+                        threeScene = null;
+                        threeCamera = null;
+                        threeControls = null;
+                    }
+                });
+                
+                // Initial call
+                updateBandgapDisplay();
+            }
+            
+            // Run everything
+            initUI();
+        });
+    </script>
+</body>
+</html>
